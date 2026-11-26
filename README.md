@@ -3,8 +3,8 @@
 Archivos CSV generados por los scripts de `scripts/`, tal como los devuelven las APIs (sin limpieza). Son el origen de la ingesta con NiFi hacia la zona landing de HDFS; la limpieza y las reglas de negocio se aplican después con Spark.
 
 - **Codificación:** UTF-8, separador `,`, primera fila con encabezado.
-- **Fuentes:** [Last.fm API](https://www.last.fm/api) y [Spotify Web API](https://developer.spotify.com/documentation/web-api).
-- **Extracción:** ranking del 2026-11-17 (top 800); Spotify entre el 2026-11-14 y el 2026-11-25 (repartido entre los 3 integrantes y consolidado con `consolidar.py`); Last.fm de artistas entre el 2026-11-16 y el 2026-11-26.
+- **Fuentes:** [Last.fm API](https://www.last.fm/api), [Spotify Web API](https://developer.spotify.com/documentation/web-api) y [API del Banco Mundial](https://datahelpdesk.worldbank.org/knowledgebase/articles/889392) (World Development Indicators).
+- **Extracción:** ranking del 2026-11-17 (top 800); Spotify entre el 2026-11-14 y el 2026-11-25 (repartido entre los 3 integrantes y consolidado con `consolidar.py`); Last.fm de artistas entre el 2026-11-16 y el 2026-11-26; Banco Mundial el 2026-11-26.
 
 ## Archivos
 
@@ -16,6 +16,7 @@ Archivos CSV generados por los scripts de `scripts/`, tal como los devuelven las
 | `spotify_albumes.csv` | 2.229 | Spotify | `03_spotify_albumes.py` | Álbum de cada tema |
 | `lastfm_artistas.csv` | 1.324 | Last.fm | `04_lastfm_artistas.py` | Oyentes y reproducciones de cada artista |
 | `lastfm_artista_tags.csv` | 10.601 | Last.fm | `05_lastfm_artista_tags.py` | Etiquetas (géneros) de cada artista |
+| `bm_poblacion_edad.csv` | 22.440 | Banco Mundial | `06_bm_poblacion_edad.py` | Población por país, año, grupo de edad y sexo |
 
 La extracción está completa: todos los temas del ranking, sus álbumes y sus artistas fueron procesados.
 
@@ -26,6 +27,7 @@ lastfm_ranking_pais ──(tema, artista)──> spotify_temas ──(album_id)�
                        = (lastfm_tema,          │
                           lastfm_artista)       └──(spotify_id)──> spotify_tema_artista ──(artista_id)──> lastfm_artistas
                                                                                          └──(artista_id)──> lastfm_artista_tags
+lastfm_ranking_pais ──(pais)──> bm_poblacion_edad
 ```
 
 Last.fm y Spotify no comparten identificadores: el ranking se une a los temas por el par nombre de tema + nombre de artista de Last.fm. A partir de ahí todo se relaciona con los identificadores de Spotify (`spotify_id`, `album_id`, `artista_id`).
@@ -141,3 +143,23 @@ Etiquetas que los usuarios de Last.fm asignaron a cada artista (método `artist.
 | `orden` | entero | Posición de la etiqueta para el artista, de 1 a 10. |
 
 **Clave:** (`artista_id`, `tag`). 134 artistas no tienen etiquetas y no aparecen en este archivo. Las etiquetas no son solo géneros: también incluyen nacionalidades (`japanese`, `mexico`) y variantes de un mismo género (`hip-hop` / `hip hop`), que se depuran en el refinamiento.
+
+---
+
+## `bm_poblacion_edad.csv`
+
+Población a mitad de año de los 10 países del ranking, por grupo de 5 años de edad y sexo (indicadores `SP.POP.<grupo>.FE` y `SP.POP.<grupo>.MA` de los World Development Indicators del Banco Mundial). Todos los años disponibles, de 1960 a 2025. Una fila por país, año, grupo y sexo.
+
+| Columna | Tipo | Descripción |
+|---|---|---|
+| `pais_iso3` | texto | Código ISO 3166 alfa-3 del país (ej. `URY`, `USA`). |
+| `pais` | texto | Nombre del país en inglés, igual que en `lastfm_ranking_pais.csv` (clave de unión con el ranking). |
+| `anio` | entero | Año de la estimación. |
+| `indicador` | texto | Código del indicador en el Banco Mundial (ej. `SP.POP.2024.FE`). |
+| `grupo_edad` | texto | Grupo de edad: `00-04`, `05-09`, …, `75-79`, `80+`. |
+| `edad_desde` | entero | Edad inicial del grupo. |
+| `edad_hasta` | entero | Edad final del grupo. Vacío en `80+`, que es un grupo abierto. |
+| `sexo` | texto | `F` (mujeres) o `M` (hombres). |
+| `poblacion` | entero | Cantidad de personas. |
+
+**Clave:** (`pais_iso3`, `anio`, `grupo_edad`, `sexo`). No hay valores vacíos: 10 países × 66 años × 17 grupos × 2 sexos. La suma de los grupos coincide con la población total del Banco Mundial (`SP.POP.TOTL`), salvo diferencias de 1 a 5 personas por redondeo. Como los grupos son de 5 años, la edad media, la mediana y la moda que se calculen en el refinamiento son aproximadas, y el grupo abierto `80+` necesita un supuesto (por ejemplo, 85 años como punto medio).
